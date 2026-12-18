@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>X Media Saver</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="X Saver">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--fg:#f2f4f8;--mut:#98a2b3;--acc:#4f8cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+ padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto}
+h1{font-size:22px;margin:8px 0 14px}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:16px}
+button{padding:14px 16px;border-radius:12px;border:0;background:var(--acc);color:#fff;font-size:16px;font-weight:600}
+button.alt{background:var(--card);border:1px solid var(--line);color:var(--fg)}
+button:disabled{opacity:.45}
+.go{width:100%;margin-top:8px}
+#msg{margin:12px 0;color:var(--mut);min-height:22px}
+#msg.err{color:#ff7b7b}
+.bar{display:flex;gap:8px;margin:10px 0}.bar button{flex:1}
+.item{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px}
+.thumb{width:64px;height:64px;border-radius:8px;object-fit:cover;background:#222;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;color:#ff8fa3}
+.meta{flex:1;min-width:0}.meta b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.meta span{color:var(--mut);font-size:12px}
+.item button{padding:10px 14px}
+label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;margin-top:10px}
+.tip{color:var(--mut);font-size:13px;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+  <h1>X Media Saver</h1>
+  <div class="row">
+    <input id="link" inputmode="url" autocapitalize="none" autocorrect="off" placeholder="Paste an x.com post link">
+    <button class="alt" id="paste">Paste</button>
+  </div>
+  <button class="go" id="go">Find &amp; save</button>
+  <label><input type="checkbox" id="auto" style="flex:none"> Save automatically after finding</label>
+  <div id="msg"></div>
+  <div id="bar" class="bar" hidden>
+    <button id="saveAll">Save all</button>
+    <button class="alt" id="pdfBtn" hidden>Images → one PDF</button>
+  </div>
+  <div id="list"></div>
+  <p class="tip">Tip: add this page to your Home Screen (iPhone: Share → Add to Home Screen. Android: menu → Install app). On iPhone, choose “Save Image / Save Video” in the sheet that opens.</p>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

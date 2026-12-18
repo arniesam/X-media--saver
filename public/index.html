@@ -34,6 +34,12 @@ button:disabled{opacity:.45}
 .meta span{color:var(--mut);font-size:12px}
 .item button{padding:10px 14px}
 label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;margin-top:10px}
+.item input[type=checkbox]{width:26px;height:26px;flex:none;accent-color:var(--acc)}
+.thumb{cursor:pointer}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:12px;z-index:9}
+#viewer[hidden]{display:none}
+#viewer img{max-width:100%;max-height:78vh;-webkit-touch-callout:default}
+#viewer p{color:var(--mut);font-size:14px;text-align:center;margin:0}
 .tip{color:var(--mut);font-size:13px;margin-top:24px}
 </style>
 </head>
@@ -44,16 +50,27 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
     <input id="link" inputmode="url" autocapitalize="none" autocorrect="off" placeholder="Paste an x.com post link">
     <button class="alt" id="paste">Paste</button>
   </div>
-  <button class="go" id="go">Find &amp; save</button>
-  <label><input type="checkbox" id="auto" style="flex:none"> Save automatically after finding</label>
+  <button class="go" id="go">Find media</button>
   <div id="msg"></div>
-  <div id="bar" class="bar" hidden>
-    <button id="saveAll">Save all</button>
-    <button class="alt" id="pdfBtn" hidden>Images → one PDF</button>
+  <div id="bar" hidden>
+    <div class="bar">
+      <button class="alt" id="selAll">Select all</button>
+      <button class="alt" id="selNone">Select none</button>
+    </div>
+    <div class="bar">
+      <button id="saveSel">Save selected</button>
+    </div>
+    <div class="bar">
+      <button class="alt" id="pdfBtn" hidden>Make one PDF from selected images</button>
+    </div>
+    <div id="pdfOut" class="bar" hidden>
+      <button id="pdfSave">Save PDF</button>
+    </div>
   </div>
   <div id="list"></div>
-  <p class="tip">Tip: add this page to your Home Screen (iPhone: Share → Add to Home Screen. Android: menu → Install app). On iPhone, choose “Save Image / Save Video” in the sheet that opens.</p>
+  <p class="tip">Tip: add this page to your Home Screen (iPhone: Share → Add to Home Screen. Android: menu → Install app). Tick the items you want, then Save selected. On iPhone, in the sheet that opens choose “Save N Images” for Photos, or “Save to Files” to send them to iCloud Drive or Google Drive.</p>
 </main>
+<div id="viewer" hidden><img id="vimg" alt=""><p>Press and hold the image, then tap “Add to Photos” or “Save to Photos”.</p><button class="alt" id="vclose">Close</button></div>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

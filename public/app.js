@@ -1,25 +1,85 @@
 import { buildPdf } from "/pdf.js";
+import { buildZip } from "/zip.js";
 
 const $ = (id) => document.getElementById(id);
-const linkEl = $("link"), msg = $("msg"), list = $("list"), bar = $("bar"), autoEl = $("auto");
-let items = [];
+const linkEl = $("link"), msg = $("msg"), list = $("list"), bar = $("bar");
+let items = []; // each: {..., selected, file, ready, failed}
 let busy = false;
-
-autoEl.checked = localStorage.getItem("auto") !== "0";
-autoEl.onchange = () => localStorage.setItem("auto", autoEl.checked ? "1" : "0");
+let pdfFile = null;
 
 const say = (t, err = false) => { msg.textContent = t; msg.className = err ? "err" : ""; };
 const looksLikePost = (s) => /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{1,}/i.test((s || "").trim());
 const fileUrl = (it) => `/file?url=${encodeURIComponent(it.url)}&name=${encodeURIComponent(it.filename)}`;
+const selected = () => items.filter((i) => i.selected);
 
-async function getFile(it) {
+async function fetchFile(it) {
   const r = await fetch(fileUrl(it));
   if (!r.ok) throw new Error(`Couldn't download ${it.filename}.`);
   const blob = await r.blob();
   return new File([blob], it.filename, { type: it.contentType || blob.type });
 }
 
-function download(file) {
+// Download in the background as soon as an item is ticked, so a later tap can open the share sheet instantly.
+function prefetch(it) {
+  if (it.fetching || it.ready) return;
+  it.fetching = true;
+  fetchFile(it).then((f) => { it.file = f; it.ready = true; }, () => { it.failed = true; })
+    .finally(() => { it.fetching = false; refresh(); });
+}
+
+function refresh() {
+  const sel = selected();
+  const pending = sel.filter((i) => !i.ready && !i.failed).length;
+  const failed = sel.filter((i) => i.failed).length;
+  const btn = $("saveSel");
+  btn.disabled = busy || sel.length === 0 || pending > 0;
+  btn.textContent = sel.length === 0 ? "Tick items to save"
+    : pending > 0 ? `Preparing… (${sel.length - pending - failed}/${sel.length})`
+    : `Save selected (${sel.length - failed})`;
+  $("pdfBtn").hidden = !items.some((i) => i.kind === "image");
+  $("pdfBtn").disabled = busy || !sel.some((i) => i.kind === "image");
+  $("selAll").disabled = $("selNone").disabled = busy;
+  document.querySelectorAll(".item .save1").forEach((b, idx) => { b.disabled = busy || !items[idx].ready; });
+  document.querySelectorAll(".item input[type=checkbox]").forEach((c, idx) => { c.checked = items[idx].selected; });
+}
+
+function render() {
+  list.innerHTML = "";
+  bar.hidden = items.length === 0;
+  items.forEach((it) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = it.selected;
+    cb.onchange = () => { it.selected = cb.checked; if (it.selected) prefetch(it); pdfFile = null; $("pdfOut").hidden = true; refresh(); };
+    const th = document.createElement(it.kind === "pdf" ? "div" : "img");
+    th.className = "thumb";
+    if (it.kind === "pdf") th.textContent = "PDF"; else { th.src = it.thumb || it.url; th.alt = ""; }
+    th.onclick = () => openViewer(it);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.innerHTML = `<b></b><span>${it.kind.toUpperCase()}</span>`;
+    meta.querySelector("b").textContent = it.filename;
+    const one = document.createElement("button");
+    one.className = "alt save1";
+    one.textContent = "Save";
+    one.onclick = () => deliver([it.file]);
+    row.append(cb, th, meta, one);
+    list.append(row);
+  });
+  refresh();
+}
+
+function openViewer(it) {
+  if (it.kind !== "image" || !it.ready) return;
+  const u = URL.createObjectURL(it.file);
+  $("vimg").src = u;
+  $("viewer").hidden = false;
+  $("vclose").onclick = () => { $("viewer").hidden = true; URL.revokeObjectURL(u); };
+}
+
+function downloadFile(file) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(file);
   a.download = file.name;
@@ -29,55 +89,41 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-// Prefer the native share sheet (lets iPhone save to Photos); fall back to plain downloads.
-async function deliver(files) {
+// IMPORTANT: this is called straight from a tap handler with files that are already downloaded,
+// so the browser still counts the tap and allows the share sheet.
+function deliver(files) {
+  if (!files.length) return;
   if (navigator.canShare && navigator.canShare({ files })) {
-    try {
-      await navigator.share({ files });
-      return "shared";
-    } catch (e) {
-      if (e.name === "AbortError") return "cancelled";
-      // NotAllowedError etc. -> fall through to downloads
-    }
+    navigator.share({ files }).then(
+      () => say("Done."),
+      (e) => { if (e.name !== "AbortError") fallbackZip(files); else say("Cancelled."); },
+    );
+    return;
   }
-  for (const f of files) { download(f); await new Promise((r) => setTimeout(r, 400)); }
-  return "downloaded";
+  fallbackZip(files);
 }
 
-function render() {
-  list.innerHTML = "";
-  bar.hidden = items.length === 0;
-  $("pdfBtn").hidden = !items.some((i) => i.kind === "image");
-  items.forEach((it, idx) => {
-    const row = document.createElement("div");
-    row.className = "item";
-    const th = document.createElement(it.kind === "pdf" ? "div" : "img");
-    th.className = "thumb";
-    if (it.kind === "pdf") th.textContent = "PDF"; else { th.src = it.thumb || it.url; th.alt = ""; }
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.innerHTML = `<b></b><span>${it.kind.toUpperCase()}</span>`;
-    meta.querySelector("b").textContent = it.filename;
-    const btn = document.createElement("button");
-    btn.className = "alt";
-    btn.textContent = "Save";
-    btn.onclick = () => guard(async () => { say(`Saving ${it.filename}…`); await deliver([await getFile(it)]); say("Done."); });
-    row.append(th, meta, btn);
-    list.append(row);
-  });
+async function fallbackZip(files) {
+  try {
+    if (files.length === 1) { downloadFile(files[0]); say(`Downloaded ${files[0].name} (check Files → Downloads).`); return; }
+    say("Sharing isn't available here, so I'm packing one ZIP file…");
+    const data = [];
+    for (const f of files) data.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    downloadFile(new File([buildZip(data)], `x_media_${Date.now()}.zip`, { type: "application/zip" }));
+    say("Downloaded one ZIP (Files → Downloads). Tap it to unzip, then save images from there.");
+  } catch (e) { say(e.message || String(e), true); }
 }
 
 async function guard(fn) {
   if (busy) return;
-  busy = true;
-  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  busy = true; refresh();
   try { await fn(); } catch (e) { say(e.message || String(e), true); }
-  finally { busy = false; document.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+  finally { busy = false; refresh(); }
 }
 
 async function find(link) {
   say("Looking up post…");
-  items = [];
+  items = []; pdfFile = null; $("pdfOut").hidden = true;
   render();
   let r;
   try {
@@ -85,18 +131,11 @@ async function find(link) {
   } catch { throw new Error("No connection. Check your internet and try again."); }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error || `Request failed (${r.status}).`);
-  items = body.items;
+  items = body.items.map((i) => ({ ...i, selected: true }));
   render();
   if (!items.length) throw new Error("No images, videos or PDFs found in that post.");
-  say(`Found ${items.length} item(s)${body.author ? " from @" + body.author : ""}.`);
-}
-
-async function saveAll() {
-  say("Downloading…");
-  const files = [];
-  for (const it of items) files.push(await getFile(it));
-  const how = await deliver(files);
-  say(how === "cancelled" ? "Cancelled." : "Done.");
+  say(`Found ${items.length} item(s)${body.author ? " from @" + body.author : ""}. Untick any you don't want.`);
+  items.forEach(prefetch);
 }
 
 async function toJpeg(file) {
@@ -113,45 +152,44 @@ async function toJpeg(file) {
 }
 
 async function makePdf() {
-  const imgs = items.filter((i) => i.kind === "image");
+  const imgs = selected().filter((i) => i.kind === "image");
   const pages = [];
   for (let i = 0; i < imgs.length; i++) {
     say(`Building PDF… ${i + 1}/${imgs.length}`);
-    pages.push(await toJpeg(await getFile(imgs[i])));
+    if (!imgs[i].ready) throw new Error("Images are still downloading. Try again in a moment.");
+    pages.push(await toJpeg(imgs[i].file));
   }
-  const pdf = new File([buildPdf(pages)], `x_${Date.now()}.pdf`, { type: "application/pdf" });
-  const how = await deliver([pdf]);
-  say(how === "cancelled" ? "Cancelled." : "PDF ready.");
-}
-
-async function runFull(link, forceAuto) {
-  await find(link);
-  if ((forceAuto ?? autoEl.checked) && items.length) await saveAll();
+  pdfFile = new File([buildPdf(pages)], `x_${Date.now()}.pdf`, { type: "application/pdf" });
+  $("pdfOut").hidden = false;
+  $("pdfSave").textContent = `Save PDF (${imgs.length} page${imgs.length > 1 ? "s" : ""}, ${(pdfFile.size / 1048576).toFixed(1)} MB)`;
+  say("PDF is ready. Tap “Save PDF”, then choose Save to Files (iCloud Drive or Google Drive).");
 }
 
 $("go").onclick = () => guard(async () => {
   const v = linkEl.value.trim();
   if (!looksLikePost(v)) throw new Error("Paste a link to an x.com post first.");
-  await runFull(v);
+  await find(v);
 });
-$("saveAll").onclick = () => guard(saveAll);
+$("selAll").onclick = () => { items.forEach((i) => { i.selected = true; prefetch(i); }); render(); };
+$("selNone").onclick = () => { items.forEach((i) => (i.selected = false)); render(); };
+$("saveSel").onclick = () => deliver(selected().filter((i) => i.ready).map((i) => i.file));
 $("pdfBtn").onclick = () => guard(makePdf);
+$("pdfSave").onclick = () => { if (pdfFile) deliver([pdfFile]); };
 $("paste").onclick = () => guard(async () => {
   let t = "";
   try { t = await navigator.clipboard.readText(); } catch { throw new Error("Couldn't read the clipboard. Long-press the box and paste instead."); }
   linkEl.value = t.trim();
   if (!looksLikePost(t)) throw new Error("The clipboard doesn't hold an x.com post link.");
-  await runFull(t.trim());
+  await find(t.trim());
 });
 linkEl.addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
 
-// Auto-pick up a copied link when the app opens (works where the browser allows silent clipboard reads).
 async function tryClipboard() {
   if (busy || linkEl.value || !navigator.clipboard?.readText) return;
   try {
     const t = (await navigator.clipboard.readText()).trim();
     if (looksLikePost(t)) { linkEl.value = t; guard(() => find(t)); }
-  } catch { /* needs a tap on this browser; the Paste button covers it */ }
+  } catch { /* iPhone asks for a tap; the Paste button covers it */ }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tryClipboard(); });
 tryClipboard();

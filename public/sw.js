@@ -1,5 +1,5 @@
-const CACHE = "xms-v1";
-const SHELL = ["/", "/app.js", "/pdf.js", "/manifest.webmanifest", "/icon-192.png"];
+const CACHE = "xms-v2";
+const SHELL = ["/", "/app.js", "/pdf.js", "/zip.js", "/manifest.webmanifest", "/icon-192.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

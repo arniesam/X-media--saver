@@ -154,3 +154,70 @@ test("itemName", () => {
   assert.equal(itemName("base", 1, 1, "pdf"), "base.pdf");
   assert.equal(itemName("base", 3, 3, "jpg", true), "base - 3 of 3 (quoted).jpg");
 });
+
+// ---- LinkedIn (SAMPLE fixtures written to match LinkedIn's usual public layout; not captured from live pages) ----
+import { parseLinkedInUrl, parseLinkedInHtml, looksBlocked, fetchLinkedIn } from "../src/linkedin.ts";
+
+test("parseLinkedInUrl", () => {
+  assert.equal(parseLinkedInUrl("https://www.linkedin.com/posts/jane-doe_launch-activity-7100000000000000000-AbCd")?.kind, "post");
+  assert.equal(parseLinkedInUrl("https://www.linkedin.com/feed/update/urn:li:activity:7100000000000000000/")?.kind, "post");
+  assert.equal(parseLinkedInUrl("https://in.linkedin.com/posts/x_y-activity-7100000000000000000-zz")?.kind, "post");
+  assert.equal(parseLinkedInUrl("https://lnkd.in/abc123")?.kind, "post");
+  assert.equal(parseLinkedInUrl("https://www.linkedin.com/pulse/my-article-jane-doe/")?.kind, "article");
+  assert.equal(parseLinkedInUrl("https://www.linkedin.com/in/jane-doe/"), null);
+  assert.equal(parseLinkedInUrl("https://evil-linkedin.com/posts/x"), null);
+  assert.equal(parseLinkedInUrl("https://x.com/a/status/1"), null);
+  assert.equal(parseLinkedInUrl(""), null);
+});
+
+const q = (o: unknown) => JSON.stringify(o).replace(/"/g, "&quot;");
+const docHtml = `<html><head>
+<script type="application/ld+json">${JSON.stringify({ "@type": "SocialMediaPosting", author: { name: "Jane Doe" }, articleBody: "5 lessons from launching 🚀 https://lnkd.in/x", datePublished: "2026-11-30T08:00:00.000Z" })}</script>
+<meta property="og:image" content="https://media.licdn.com/dms/image/cover.jpg"></head><body>
+<div data-native-document-config='${q({ doc: { transcribedDocumentUrl: "https://media.licdn.com/dms/document/abc/slides.pdf", title: "Slides" } })}'></div></body></html>`;
+const vidHtml = `<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "SocialMediaPosting", author: { name: "Raj Kumar" }, articleBody: "Demo day", datePublished: "2026-10-01" })}</script></head>
+<body><video data-sources='${q([{ src: "https://dms.licdn.com/playlist/vid/v/clip.mp4", type: "video/mp4" }])}'></video></body></html>`;
+const imgHtml = `<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "SocialMediaPosting", author: { name: "Ann Lee" }, articleBody: "Team offsite", datePublished: "2026-09-09", image: ["https://media.licdn.com/dms/image/a1.jpg", "https://media.licdn.com/dms/image/profile-displayphoto-shrink_100/me.jpg"] })}</script></head><body></body></html>`;
+
+test("LinkedIn document post -> one pdf, not the cover image", () => {
+  const p = parseLinkedInHtml(docHtml);
+  assert.equal(p.author, "Jane Doe");
+  assert.deepEqual(p.items.map((i) => [i.kind, i.url]), [["pdf", "https://media.licdn.com/dms/document/abc/slides.pdf"]]);
+});
+test("LinkedIn video post", () => {
+  const p = parseLinkedInHtml(vidHtml);
+  assert.deepEqual(p.items.map((i) => i.kind), ["video"]);
+  assert.equal(p.items[0].url, "https://dms.licdn.com/playlist/vid/v/clip.mp4");
+});
+test("LinkedIn image post drops profile photos", () => {
+  const p = parseLinkedInHtml(imgHtml);
+  assert.deepEqual(p.items.map((i) => i.url), ["https://media.licdn.com/dms/image/a1.jpg"]);
+});
+test("LinkedIn document without a PDF link is flagged", () => {
+  const p = parseLinkedInHtml(`<div data-native-document-config='${q({ doc: { manifestUrl: "https://x/manifest" } })}'></div>`);
+  assert.ok(p.documentWithoutPdf && p.items.length === 0);
+});
+test("looksBlocked", () => {
+  assert.ok(looksBlocked(999, "https://www.linkedin.com/posts/x", ""));
+  assert.ok(looksBlocked(200, "https://www.linkedin.com/authwall?trk=x", ""));
+  assert.ok(looksBlocked(200, "https://www.linkedin.com/posts/x", "<html>Sign in to view more content</html>"));
+  assert.ok(!looksBlocked(200, "https://www.linkedin.com/posts/x", docHtml));
+});
+test("fetchLinkedIn end to end with mocked pages and error guide flags", async () => {
+  const mk = (status: number, body: string, url = "https://www.linkedin.com/posts/p-activity-7100000000000000000-x") =>
+    (async () => Object.defineProperty(new Response(body, { status }), "url", { value: url })) as unknown as typeof fetch;
+  const ok = await fetchLinkedIn("https://www.linkedin.com/posts/p-activity-7100000000000000000-x", "activity-7100000000000000000", mk(200, docHtml));
+  assert.equal(ok.platform, "linkedin");
+  assert.equal(ok.baseName, "Jane Doe - 5 lessons from launching - 2026-11-30");
+  assert.equal(ok.items[0].filename, "Jane Doe - 5 lessons from launching - 2026-11-30.pdf");
+  assert.equal(ok.postId, "7100000000000000000");
+  for (const f of [mk(999, ""), mk(200, "<html>nothing</html>"), (async () => { throw new Error("n"); }) as never]) {
+    await assert.rejects(fetchLinkedIn("https://www.linkedin.com/posts/p", "p", f), (e: PostError) => e.guide === true);
+  }
+});
+test("file proxy allows LinkedIn media hosts only", () => {
+  assert.ok(isAllowedFileUrl("https://media.licdn.com/dms/document/abc/slides.pdf"));
+  assert.ok(isAllowedFileUrl("https://dms.licdn.com/playlist/vid/v/clip.mp4"));
+  assert.ok(!isAllowedFileUrl("https://licdn.com.evil.com/a.mp4"));
+  assert.ok(!isAllowedFileUrl("http://media.licdn.com/a.jpg"));
+});

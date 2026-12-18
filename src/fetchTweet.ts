@@ -9,6 +9,7 @@ export class PostError extends Error {
   constructor(
     public status: number,
     message: string,
+    public guide = false,
   ) {
     super(message);
   }

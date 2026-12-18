@@ -43,6 +43,8 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
 #viewer p{color:var(--mut);font-size:14px;text-align:center;margin:0}
 .namebox{display:block;color:var(--mut);font-size:13px;margin:4px 0 8px}
 .namebox input{display:block;width:100%;margin-top:4px;flex:none}
+.guide{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;font-size:14px}
+.guide ul{margin:8px 0 0;padding-left:18px}.guide li{margin-bottom:6px;color:var(--mut)}.guide li b{color:var(--fg)}
 .tip{color:var(--mut);font-size:13px;margin-top:24px}
 </style>
 </head>
@@ -50,12 +52,21 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
 <main>
   <h1>X Media Saver</h1>
   <div class="row">
-    <input id="link" inputmode="url" autocapitalize="none" autocorrect="off" placeholder="Paste an x.com post link">
+    <input id="link" inputmode="url" autocapitalize="none" autocorrect="off" placeholder="Paste an x.com or LinkedIn post link">
     <button class="alt" id="paste">Paste</button>
     <button class="alt" id="clear">Clear</button>
   </div>
   <button class="go" id="go">Find media</button>
   <div id="msg"></div>
+  <div id="guide" class="guide" hidden>
+    <b>Couldn't fetch this automatically. Here's how to get it on your iPhone:</b>
+    <ul>
+      <li><b>Document / carousel:</b> open the post in the LinkedIn app, tap the document, and look for the download (⬇) icon. If there isn't one, the author hasn't allowed downloads. Open the post in Safari, then Share → Options → PDF → Save to Files.</li>
+      <li><b>Image:</b> press and hold the image, then tap Add to Photos.</li>
+      <li><b>Article:</b> open it in Safari, then Share → Options → PDF → Save to Files.</li>
+      <li><b>Video:</b> LinkedIn only lets you download a video if the author enabled it. Look for a download option in the app's menu (⋯).</li>
+    </ul>
+  </div>
   <div id="bar" hidden>
     <label class="namebox">File name<input id="name" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <div class="bar">

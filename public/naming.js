@@ -39,7 +39,7 @@ export function isoDate(s) {
 
 /** "author - first words of the post - date" */
 export function buildBaseName({ author, text, date }) {
-  const a = cleanText(author).replace(/\s/g, "_");
+  const a = cleanText(author);
   const snippet = truncate(cleanText(text), 40);
   return sanitizeFilename([a, snippet, isoDate(date)].filter(Boolean).join(" - "));
 }

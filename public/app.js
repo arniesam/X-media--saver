@@ -10,7 +10,12 @@ let pdfFile = null;
 let baseName = "";
 
 const say = (t, err = false) => { msg.textContent = t; msg.className = err ? "err" : ""; };
-const looksLikePost = (s) => /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{1,}/i.test((s || "").trim());
+const looksLikePost = (s) => {
+  const t = (s || "").trim();
+  return /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{1,}/i.test(t)
+    || /^(https?:\/\/)?([\w-]+\.)?linkedin\.com\/(posts|feed\/update|embed\/feed\/update|pulse)\//i.test(t)
+    || /^(https?:\/\/)?(www\.)?lnkd\.in\//i.test(t);
+};
 const fileUrl = (it) => `/file?url=${encodeURIComponent(it.url)}&name=${encodeURIComponent(it.filename)}`;
 const selected = () => items.filter((i) => i.selected);
 const currentBase = () => sanitizeFilename($("name").value || baseName);
@@ -134,6 +139,7 @@ function resetResults() {
   baseName = "";
   $("name").value = "";
   $("pdfOut").hidden = true;
+  $("guide").hidden = true;
   $("pdfSave").textContent = "Save PDF";
   $("viewer").hidden = true;
   render();
@@ -147,7 +153,10 @@ async function find(link) {
     r = await fetch("/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }) });
   } catch { throw new Error("No connection. Check your internet and try again."); }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || `Request failed (${r.status}).`);
+  if (!r.ok) {
+    $("guide").hidden = !body.guide;
+    throw new Error(body.error || `Request failed (${r.status}).`);
+  }
   baseName = body.baseName || "download";
   $("name").value = baseName;
   items = body.items.map((i, idx) => ({ ...i, n: idx + 1, total: body.items.length, selected: true }));
@@ -185,8 +194,9 @@ async function makePdf() {
 }
 
 $("go").onclick = () => guard(async () => {
+  $("guide").hidden = true;
   const v = linkEl.value.trim();
-  if (!looksLikePost(v)) throw new Error("Paste a link to an x.com post first.");
+  if (!looksLikePost(v)) throw new Error("Paste a link to an x.com or LinkedIn post first.");
   await find(v);
 });
 $("selAll").onclick = () => { items.forEach((i) => { i.selected = true; prefetch(i); }); render(); };
@@ -199,7 +209,7 @@ $("paste").onclick = () => guard(async () => {
   let t = "";
   try { t = await navigator.clipboard.readText(); } catch { throw new Error("Couldn't read the clipboard. Long-press the box and paste instead."); }
   linkEl.value = t.trim();
-  if (!looksLikePost(t)) throw new Error("The clipboard doesn't hold an x.com post link.");
+  if (!looksLikePost(t)) throw new Error("The clipboard doesn't hold an x.com or LinkedIn post link.");
   await find(t.trim());
 });
 $("clear").onclick = () => { linkEl.value = ""; resetResults(); say(""); };
@@ -207,7 +217,7 @@ $("clear").onclick = () => { linkEl.value = ""; resetResults(); say(""); };
 let lastLink = "";
 linkEl.addEventListener("input", () => {
   const v = linkEl.value.trim();
-  if (v !== lastLink) { lastLink = v; if (items.length) { resetResults(); say(""); } }
+  if (v !== lastLink) { lastLink = v; if (items.length || !$("guide").hidden) { resetResults(); say(""); } }
 });
 linkEl.addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
 

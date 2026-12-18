@@ -7,6 +7,7 @@ import { parsePostId } from "./parse.ts";
 import { toResult } from "./extract.ts";
 import { fetchTweet, PostError } from "./fetchTweet.ts";
 import { isAllowedFileUrl } from "./allow.ts";
+import { fetchLinkedIn, parseLinkedInUrl } from "./linkedin.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -65,15 +66,25 @@ const server = http.createServer(async (req, res) => {
         throw new PostError(400, "Send JSON like {\"url\": \"https://x.com/...\"}.");
       }
       const id = parsePostId(link);
-      if (!id) throw new PostError(400, "That doesn't look like an x.com post link.");
-      const result = toResult(id, await fetchTweet(id));
-      return send(res, 200, result);
+      if (id) return send(res, 200, toResult(id, await fetchTweet(id)));
+      const li = parseLinkedInUrl(link);
+      if (li) {
+        if (li.kind === "article")
+          throw new PostError(422, "LinkedIn articles can't be fetched automatically.", true);
+        return send(res, 200, await fetchLinkedIn(li.url, li.url));
+      }
+      throw new PostError(400, "That doesn't look like an x.com or LinkedIn post link.");
     }
 
     if (req.method === "GET" && u.pathname === "/file") {
       const target = u.searchParams.get("url") ?? "";
       if (!isAllowedFileUrl(target)) throw new PostError(400, "URL not allowed.");
-      const upstream = await fetch(target, { redirect: "error" });
+      let upstream: Response;
+      try {
+        upstream = await fetch(target, { redirect: "error" });
+      } catch {
+        throw new PostError(502, "Could not download the file.");
+      }
       if (!upstream.ok || !upstream.body) throw new PostError(502, "Could not download the file.");
       const name = (u.searchParams.get("name") ?? "download").replace(/[^\w.\-]+/g, "_");
       res.writeHead(200, {
@@ -87,7 +98,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && serveStatic(decodeURIComponent(u.pathname), res)) return;
     send(res, 404, { error: "Not found." });
   } catch (e) {
-    if (e instanceof PostError) return send(res, e.status, { error: e.message });
+    if (e instanceof PostError) return send(res, e.status, { error: e.message, guide: e.guide });
     console.error(e);
     send(res, 500, { error: "Server error." });
   }

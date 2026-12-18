@@ -28,6 +28,6 @@ export function parsePostId(input: string): string | null {
     return null;
   }
   if (!X_HOSTS.has(url.hostname.toLowerCase())) return null;
-  const m = url.pathname.match(/\/status(?:es)?\/(\d{5,25})(?:\/|$)/);
+  const m = url.pathname.match(/\/status(?:es)?\/(\d{1,25})(?:\/|$)/);
   return m ? m[1] : null;
 }

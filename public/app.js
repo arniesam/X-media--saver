@@ -9,7 +9,7 @@ autoEl.checked = localStorage.getItem("auto") !== "0";
 autoEl.onchange = () => localStorage.setItem("auto", autoEl.checked ? "1" : "0");
 
 const say = (t, err = false) => { msg.textContent = t; msg.className = err ? "err" : ""; };
-const looksLikePost = (s) => /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{5,}/i.test((s || "").trim());
+const looksLikePost = (s) => /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{1,}/i.test((s || "").trim());
 const fileUrl = (it) => `/file?url=${encodeURIComponent(it.url)}&name=${encodeURIComponent(it.filename)}`;
 
 async function getFile(it) {

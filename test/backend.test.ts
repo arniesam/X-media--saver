@@ -19,6 +19,11 @@ test("parsePostId handles common link shapes", () => {
   for (const l of ok) assert.equal(parsePostId(l), id, l);
 });
 
+test("parsePostId accepts short IDs from old posts", () => {
+  assert.equal(parsePostId("https://x.com/jack/status/20"), "20");
+  assert.equal(parsePostId("https://twitter.com/jack/status/12345/photo/1"), "12345");
+});
+
 test("parsePostId rejects non-post links", () => {
   for (const l of ["", "hello", "https://example.com/a/status/1850000000000000001",
     "https://x.com/someone", "https://x.com/someone/status/abc", "https://evilx.com/u/status/1850000000000000001"]) {

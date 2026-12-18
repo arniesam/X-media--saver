@@ -121,10 +121,18 @@ async function guard(fn) {
   finally { busy = false; refresh(); }
 }
 
-async function find(link) {
-  say("Looking up post…");
-  items = []; pdfFile = null; $("pdfOut").hidden = true;
+function resetResults() {
+  items = [];
+  pdfFile = null;
+  $("pdfOut").hidden = true;
+  $("pdfSave").textContent = "Save PDF";
+  $("viewer").hidden = true;
   render();
+}
+
+async function find(link) {
+  resetResults();
+  say("Looking up post…");
   let r;
   try {
     r = await fetch("/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }) });
@@ -181,6 +189,13 @@ $("paste").onclick = () => guard(async () => {
   linkEl.value = t.trim();
   if (!looksLikePost(t)) throw new Error("The clipboard doesn't hold an x.com post link.");
   await find(t.trim());
+});
+$("clear").onclick = () => { linkEl.value = ""; resetResults(); say(""); };
+// Pasting or typing a different link wipes the previous post's results straight away.
+let lastLink = "";
+linkEl.addEventListener("input", () => {
+  const v = linkEl.value.trim();
+  if (v !== lastLink) { lastLink = v; if (items.length) { resetResults(); say(""); } }
 });
 linkEl.addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
 

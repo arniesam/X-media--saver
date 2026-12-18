@@ -1,16 +1,22 @@
 import { buildPdf } from "/pdf.js";
 import { buildZip } from "/zip.js";
+import { sanitizeFilename, itemName } from "/naming.js";
 
 const $ = (id) => document.getElementById(id);
 const linkEl = $("link"), msg = $("msg"), list = $("list"), bar = $("bar");
 let items = []; // each: {..., selected, file, ready, failed}
 let busy = false;
 let pdfFile = null;
+let baseName = "";
 
 const say = (t, err = false) => { msg.textContent = t; msg.className = err ? "err" : ""; };
 const looksLikePost = (s) => /^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\/.+\/status(es)?\/\d{1,}/i.test((s || "").trim());
 const fileUrl = (it) => `/file?url=${encodeURIComponent(it.url)}&name=${encodeURIComponent(it.filename)}`;
 const selected = () => items.filter((i) => i.selected);
+const currentBase = () => sanitizeFilename($("name").value || baseName);
+const nameFor = (it) => itemName(currentBase(), it.n, it.total, it.ext, it.quoted);
+// Rename at hand-over time so edits to the name box always apply.
+const named = (it) => new File([it.file], nameFor(it), { type: it.file.type });
 
 async function fetchFile(it) {
   const r = await fetch(fileUrl(it));
@@ -60,11 +66,12 @@ function render() {
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.innerHTML = `<b></b><span>${it.kind.toUpperCase()}</span>`;
-    meta.querySelector("b").textContent = it.filename;
+    meta.querySelector("b").textContent = nameFor(it);
+    it.nameEl = meta.querySelector("b");
     const one = document.createElement("button");
     one.className = "alt save1";
     one.textContent = "Save";
-    one.onclick = () => deliver([it.file]);
+    one.onclick = () => deliver([named(it)]);
     row.append(cb, th, meta, one);
     list.append(row);
   });
@@ -124,6 +131,8 @@ async function guard(fn) {
 function resetResults() {
   items = [];
   pdfFile = null;
+  baseName = "";
+  $("name").value = "";
   $("pdfOut").hidden = true;
   $("pdfSave").textContent = "Save PDF";
   $("viewer").hidden = true;
@@ -139,7 +148,9 @@ async function find(link) {
   } catch { throw new Error("No connection. Check your internet and try again."); }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error || `Request failed (${r.status}).`);
-  items = body.items.map((i) => ({ ...i, selected: true }));
+  baseName = body.baseName || "download";
+  $("name").value = baseName;
+  items = body.items.map((i, idx) => ({ ...i, n: idx + 1, total: body.items.length, selected: true }));
   render();
   if (!items.length) throw new Error("No images, videos or PDFs found in that post.");
   say(`Found ${items.length} item(s)${body.author ? " from @" + body.author : ""}. Untick any you don't want.`);
@@ -167,7 +178,7 @@ async function makePdf() {
     if (!imgs[i].ready) throw new Error("Images are still downloading. Try again in a moment.");
     pages.push(await toJpeg(imgs[i].file));
   }
-  pdfFile = new File([buildPdf(pages)], `x_${Date.now()}.pdf`, { type: "application/pdf" });
+  pdfFile = new File([buildPdf(pages)], `${currentBase()}.pdf`, { type: "application/pdf" });
   $("pdfOut").hidden = false;
   $("pdfSave").textContent = `Save PDF (${imgs.length} page${imgs.length > 1 ? "s" : ""}, ${(pdfFile.size / 1048576).toFixed(1)} MB)`;
   say("PDF is ready. Tap “Save PDF”, then choose Save to Files (iCloud Drive or Google Drive).");
@@ -180,9 +191,10 @@ $("go").onclick = () => guard(async () => {
 });
 $("selAll").onclick = () => { items.forEach((i) => { i.selected = true; prefetch(i); }); render(); };
 $("selNone").onclick = () => { items.forEach((i) => (i.selected = false)); render(); };
-$("saveSel").onclick = () => deliver(selected().filter((i) => i.ready).map((i) => i.file));
+$("saveSel").onclick = () => deliver(selected().filter((i) => i.ready).map(named));
 $("pdfBtn").onclick = () => guard(makePdf);
-$("pdfSave").onclick = () => { if (pdfFile) deliver([pdfFile]); };
+$("pdfSave").onclick = () => { if (pdfFile) deliver([new File([pdfFile], `${currentBase()}.pdf`, { type: "application/pdf" })]); };
+$("name").addEventListener("input", () => items.forEach((it) => { if (it.nameEl) it.nameEl.textContent = nameFor(it); }));
 $("paste").onclick = () => guard(async () => {
   let t = "";
   try { t = await navigator.clipboard.readText(); } catch { throw new Error("Couldn't read the clipboard. Long-press the box and paste instead."); }

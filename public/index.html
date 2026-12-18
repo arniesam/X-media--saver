@@ -41,6 +41,8 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
 #viewer[hidden]{display:none}
 #viewer img{max-width:100%;max-height:78vh;-webkit-touch-callout:default}
 #viewer p{color:var(--mut);font-size:14px;text-align:center;margin:0}
+.namebox{display:block;color:var(--mut);font-size:13px;margin:4px 0 8px}
+.namebox input{display:block;width:100%;margin-top:4px;flex:none}
 .tip{color:var(--mut);font-size:13px;margin-top:24px}
 </style>
 </head>
@@ -55,6 +57,7 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
   <button class="go" id="go">Find media</button>
   <div id="msg"></div>
   <div id="bar" hidden>
+    <label class="namebox">File name<input id="name" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <div class="bar">
       <button class="alt" id="selAll">Select all</button>
       <button class="alt" id="selNone">Select none</button>

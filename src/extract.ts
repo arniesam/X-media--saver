@@ -1,17 +1,23 @@
+import { buildBaseName, itemName } from "../public/naming.js";
+
 export type MediaItem = {
   kind: "image" | "video" | "gif" | "pdf";
   url: string;
   thumb?: string;
   filename: string;
+  ext: string;
+  quoted?: boolean;
   contentType: string;
   width?: number;
   height?: number;
 };
 
 export type ResolveResult = {
+  platform: "x" | "linkedin";
   postId: string;
   author?: string;
   text?: string;
+  baseName: string;
   items: MediaItem[];
 };
 
@@ -26,6 +32,7 @@ type UrlEntity = { expanded_url?: string; url?: string };
 export type SyndicationTweet = {
   id_str?: string;
   text?: string;
+  created_at?: string;
   user?: { screen_name?: string };
   mediaDetails?: MediaDetail[];
   entities?: { urls?: UrlEntity[] };
@@ -64,7 +71,8 @@ function bestVariant(variants: Variant[]): Variant | undefined {
     .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
 }
 
-export function extractItems(tweet: SyndicationTweet, prefix = ""): MediaItem[] {
+export function extractItems(tweet: SyndicationTweet, quoted = false): MediaItem[] {
+  const prefix = quoted ? "quoted_" : "";
   const items: MediaItem[] = [];
   const id = tweet.id_str ?? "post";
   (tweet.mediaDetails ?? []).forEach((m, i) => {
@@ -77,6 +85,8 @@ export function extractItems(tweet: SyndicationTweet, prefix = ""): MediaItem[] 
         url,
         thumb: m.media_url_https + (m.media_url_https.includes("?") ? "" : "?name=small"),
         filename: `${prefix}${id}_${n}.${ext}`,
+        ext,
+        quoted,
         contentType: ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg",
         width: m.original_info?.width,
         height: m.original_info?.height,
@@ -89,6 +99,8 @@ export function extractItems(tweet: SyndicationTweet, prefix = ""): MediaItem[] 
         url: v.url,
         thumb: m.media_url_https,
         filename: `${prefix}${id}_${n}.mp4`,
+        ext: "mp4",
+        quoted,
         contentType: "video/mp4",
         width: m.original_info?.width,
         height: m.original_info?.height,
@@ -104,6 +116,8 @@ export function extractItems(tweet: SyndicationTweet, prefix = ""): MediaItem[] 
         kind: "pdf",
         url: u,
         filename: prefix + baseName(u),
+        ext: "pdf",
+        quoted,
         contentType: "application/pdf",
       });
     }
@@ -111,13 +125,21 @@ export function extractItems(tweet: SyndicationTweet, prefix = ""): MediaItem[] 
   return items;
 }
 
+/** Give every item a readable name: "author - words - date - n of N.ext". */
+export function nameItems(base: string, items: MediaItem[]): MediaItem[] {
+  return items.map((it, i) => ({ ...it, filename: itemName(base, i + 1, items.length, it.ext, it.quoted) }));
+}
+
 export function toResult(postId: string, tweet: SyndicationTweet): ResolveResult {
-  const items = extractItems(tweet);
-  if (tweet.quoted_tweet) items.push(...extractItems(tweet.quoted_tweet, "quoted_"));
+  const raw = extractItems(tweet);
+  if (tweet.quoted_tweet) raw.push(...extractItems(tweet.quoted_tweet, true));
+  const baseName = buildBaseName({ author: tweet.user?.screen_name, text: tweet.text, date: tweet.created_at });
   return {
+    platform: "x",
     postId,
     author: tweet.user?.screen_name,
     text: tweet.text,
-    items,
+    baseName,
+    items: nameItems(baseName, raw),
   };
 }

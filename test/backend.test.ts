@@ -46,6 +46,7 @@ test("isPdfUrl", () => {
 const sample = {
   id_str: "111",
   text: "slides https://t.co/x",
+  created_at: "2024-03-05T10:00:00.000Z",
   user: { screen_name: "alice" },
   mediaDetails: [
     { type: "photo", media_url_https: "https://pbs.twimg.com/media/P1.jpg", original_info: { width: 800, height: 600 } },
@@ -69,13 +70,22 @@ test("toResult extracts images, best video, gif, pdf (deduped), quoted media", (
   assert.equal(r.author, "alice");
   assert.deepEqual(r.items.map((i) => i.kind), ["image", "image", "video", "gif", "pdf", "image"]);
   assert.equal(r.items[2].url, "https://video.twimg.com/high.mp4");
-  assert.equal(r.items[1].filename, "111_2.png");
-  assert.equal(r.items[4].filename, "deck.pdf");
-  assert.equal(r.items[5].filename, "quoted_222_1.jpg");
+  assert.equal(r.platform, "x");
+  assert.equal(r.baseName, "alice - slides - 2024-03-05");
+  assert.equal(r.items[1].filename, "alice - slides - 2024-03-05 - 2 of 6.png");
+  assert.equal(r.items[2].filename, "alice - slides - 2024-03-05 - 3 of 6.mp4");
+  assert.equal(r.items[4].filename, "alice - slides - 2024-03-05 - 5 of 6.pdf");
+  assert.equal(r.items[5].filename, "alice - slides - 2024-03-05 - 6 of 6 (quoted).jpg");
 });
 
 test("post with no media returns empty list", () => {
   assert.deepEqual(toResult("1", { id_str: "1", text: "hi" }).items, []);
+});
+
+test("single item has no 'n of N'", () => {
+  const r = toResult("1", { id_str: "1", text: "Hello", user: { screen_name: "bob" }, created_at: "2025-01-02T00:00:00Z",
+    mediaDetails: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/X.jpg" }] } as never);
+  assert.equal(r.items[0].filename, "bob - Hello - 2025-01-02.jpg");
 });
 
 test("syndicationToken is deterministic and has no zeros/dots", () => {
@@ -105,4 +115,42 @@ test("file proxy allowlist", () => {
   assert.ok(!isAllowedFileUrl("https://localhost/a.pdf"));
   assert.ok(!isAllowedFileUrl("https://evil.com/pbs.twimg.com/a.jpg"));
   assert.ok(!isAllowedFileUrl("garbage"));
+});
+
+import { cleanText, truncate, sanitizeFilename, isoDate, buildBaseName, itemName } from "../public/naming.js";
+
+test("cleanText strips links, emoji, newlines, illegal characters", () => {
+  assert.equal(cleanText("Big news 🚀🚀 https://t.co/abc\nread: this/that?"), "Big news read this that");
+  assert.equal(cleanText("   "), "");
+});
+test("cleanText keeps non-English letters", () => {
+  assert.equal(cleanText("नमस्ते दुनिया"), "नमस्ते दुनिया");
+  assert.equal(cleanText("Café ñandú"), "Café ñandú");
+});
+test("truncate cuts at a word boundary", () => {
+  const t = truncate("one two three four five six seven eight nine ten eleven", 20);
+  assert.ok(t.length <= 20 && !t.endsWith(" ") && "one two three four five six seven eight nine ten eleven".startsWith(t), t);
+  assert.equal(truncate("short", 40), "short");
+  assert.equal(truncate("a".repeat(100), 10), "a".repeat(10));
+});
+test("sanitizeFilename", () => {
+  assert.equal(sanitizeFilename('a/b\\c:d*e?f"g<h>i|j'), "a b c d e f g h i j");
+  assert.equal(sanitizeFilename("  ...  "), "download");
+  assert.equal(sanitizeFilename(""), "download");
+  assert.ok(sanitizeFilename("x".repeat(400)).length <= 150);
+});
+test("isoDate", () => {
+  assert.equal(isoDate("2026-12-18T23:59:00Z"), "2026-12-18");
+  assert.match(isoDate("garbage"), /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(isoDate(undefined), /^\d{4}-\d{2}-\d{2}$/);
+});
+test("buildBaseName", () => {
+  assert.equal(buildBaseName({ author: "alice", text: "Q3 launch plan 🚀 https://t.co/x", date: "2026-12-18T00:00:00Z" }), "alice - Q3 launch plan - 2026-12-18");
+  assert.equal(buildBaseName({ author: "alice", text: "https://t.co/x", date: "2026-12-18T00:00:00Z" }), "alice - 2026-12-18");
+  assert.ok(buildBaseName({ author: "a", text: "word ".repeat(100), date: "2026-01-01" }).length < 70);
+});
+test("itemName", () => {
+  assert.equal(itemName("base", 2, 8, "jpg"), "base - 2 of 8.jpg");
+  assert.equal(itemName("base", 1, 1, "pdf"), "base.pdf");
+  assert.equal(itemName("base", 3, 3, "jpg", true), "base - 3 of 3 (quoted).jpg");
 });

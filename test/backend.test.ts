@@ -221,3 +221,64 @@ test("file proxy allows LinkedIn media hosts only", () => {
   assert.ok(!isAllowedFileUrl("https://licdn.com.evil.com/a.mp4"));
   assert.ok(!isAllowedFileUrl("http://media.licdn.com/a.jpg"));
 });
+
+// ---- Backup source (FxTwitter) ----
+import { readFileSync } from "node:fs";
+import { fxToResult, fetchFx } from "../src/fxtwitter.ts";
+import { resolveX } from "../src/resolveX.ts";
+
+test("fx: real captured photo post", () => {
+  const t = JSON.parse(readFileSync(new URL("./fixtures/fx_photo.json", import.meta.url), "utf8"));
+  const r = fxToResult("1349129669258448897", t);
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].kind, "image");
+  assert.equal(r.items[0].url, "https://pbs.twimg.com/media/ErkSSFgW4AMKude?format=jpg&name=orig");
+  assert.equal(r.baseName, "elonmusk - Hey you Yeah you Queen You’re gonna - 2021-01-12");
+  assert.equal(r.items[0].filename, r.baseName + ".jpg");
+});
+test("fx: video, gif, quote, pdf link, duplicates (SAMPLE shapes)", () => {
+  const t = {
+    id: "9", text: "Report https://example.org/files/q3.pdf", created_at: "Fri Dec 18 09:00:00 +0000 2026", author: { screen_name: "bob" },
+    media: { all: [
+      { type: "photo", url: "https://pbs.twimg.com/media/A.png?name=orig" },
+      { type: "video", url: "https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/1280x720/x.mp4?tag=12", thumbnail_url: "https://pbs.twimg.com/ext_tw_video_thumb/1/a.jpg" },
+      { type: "gif", url: "https://video.twimg.com/tweet_video/G.mp4" },
+      { type: "video", url: "https://video.twimg.com/x.m3u8" } ] },
+    quote: { id: "8", text: "q", media: { all: [{ type: "photo", url: "https://pbs.twimg.com/media/Q.jpg?name=orig" }] } },
+  };
+  const r = fxToResult("9", t as never);
+  assert.deepEqual(r.items.map((i) => i.kind), ["image", "video", "gif", "pdf", "image"]);
+  assert.equal(r.items[0].ext, "png");
+  assert.equal(r.items[4].filename, "bob - Report - 2026-12-18 - 5 of 5 (quoted).jpg");
+  assert.ok(r.items.every((i) => isAllowedFileUrl(i.url)));
+});
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+test("resolveX falls back to backup when X refuses", async () => {
+  const f = (async (u: string) => (String(u).includes("syndication") ? new Response("", { status: 403 })
+    : json(200, { tweet: JSON.parse(readFileSync(new URL("./fixtures/fx_photo.json", import.meta.url), "utf8")) }))) as unknown as typeof fetch;
+  const r = await resolveX("1349129669258448897", f);
+  assert.equal(r.items.length, 1);
+});
+test("resolveX uses X's own feed when it works (no backup call)", async () => {
+  let calls: string[] = [];
+  const f = (async (u: string) => { calls.push(String(u)); return json(200, { id_str: "1", text: "hi", user: { screen_name: "a" } }); }) as unknown as typeof fetch;
+  await resolveX("1", f);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes("syndication"));
+});
+test("resolveX error cases", async () => {
+  const both404 = (async (u: string) => String(u).includes("syndication") ? new Response("", { status: 404 }) : json(404, {})) as unknown as typeof fetch;
+  await assert.rejects(resolveX("1", both404), (e: PostError) => e.status === 404);
+  const refusedThen404 = (async (u: string) => String(u).includes("syndication") ? new Response("", { status: 403 }) : json(404, {})) as unknown as typeof fetch;
+  await assert.rejects(resolveX("1", refusedThen404), (e: PostError) => e.status === 404 && /not found/i.test(e.message));
+  const bothFail = (async () => new Response("", { status: 403 })) as unknown as typeof fetch;
+  await assert.rejects(resolveX("1", bothFail), (e: PostError) => e.status === 502 && /Try again later/.test(e.message));
+  const netDown = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
+  await assert.rejects(resolveX("1", netDown), (e: PostError) => e.status === 502);
+});
+test("fetchFx error mapping", async () => {
+  await assert.rejects(fetchFx("1", (async () => json(500, {})) as never), (e: PostError) => e.status === 502);
+  await assert.rejects(fetchFx("1", (async () => new Response("<html>", { status: 200 })) as never), (e: PostError) => e.status === 502);
+  await assert.rejects(fetchFx("1", (async () => json(200, { code: 200 })) as never), (e: PostError) => e.status === 404);
+});

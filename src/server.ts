@@ -4,8 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { parsePostId } from "./parse.ts";
-import { toResult } from "./extract.ts";
-import { fetchTweet, PostError } from "./fetchTweet.ts";
+import { PostError } from "./fetchTweet.ts";
+import { resolveX } from "./resolveX.ts";
 import { isAllowedFileUrl } from "./allow.ts";
 import { fetchLinkedIn, parseLinkedInUrl } from "./linkedin.ts";
 
@@ -66,7 +66,7 @@ const server = http.createServer(async (req, res) => {
         throw new PostError(400, "Send JSON like {\"url\": \"https://x.com/...\"}.");
       }
       const id = parsePostId(link);
-      if (id) return send(res, 200, toResult(id, await fetchTweet(id)));
+      if (id) return send(res, 200, await resolveX(id));
       const li = parseLinkedInUrl(link);
       if (li) {
         if (li.kind === "article")

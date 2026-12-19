@@ -23,7 +23,10 @@ export async function fetchTweet(
   const url = `https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=${syndicationToken(id)}`;
   let res: Response;
   try {
-    res = await fetchImpl(url, { headers: { "user-agent": "Mozilla/5.0" } });
+    res = await fetchImpl(url, {
+      headers: { "user-agent": "Mozilla/5.0", accept: "application/json", referer: "https://platform.twitter.com/" },
+      signal: AbortSignal.timeout(8000),
+    });
   } catch {
     throw new PostError(502, "Could not reach X. Try again later.");
   }

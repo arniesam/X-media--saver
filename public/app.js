@@ -8,6 +8,9 @@ let items = []; // each: {..., selected, file, ready, failed}
 let busy = false;
 let pdfFile = null;
 let baseName = "";
+let canPdf = false;
+let postLink = "";
+let pdfKind = "images";
 
 const say = (t, err = false) => { msg.textContent = t; msg.className = err ? "err" : ""; };
 const looksLikePost = (s) => {
@@ -19,6 +22,7 @@ const looksLikePost = (s) => {
 const fileUrl = (it) => `/file?url=${encodeURIComponent(it.url)}&name=${encodeURIComponent(it.filename)}`;
 const selected = () => items.filter((i) => i.selected);
 const currentBase = () => sanitizeFilename($("name").value || baseName);
+const pdfName = () => (pdfKind === "post" ? `${currentBase()}.pdf` : `${currentBase()} - images.pdf`);
 const nameFor = (it) => itemName(currentBase(), it.n, it.total, it.ext, it.quoted);
 // Rename at hand-over time so edits to the name box always apply.
 const named = (it) => new File([it.file], nameFor(it), { type: it.file.type });
@@ -50,13 +54,16 @@ function refresh() {
   $("pdfBtn").hidden = !items.some((i) => i.kind === "image");
   $("pdfBtn").disabled = busy || !sel.some((i) => i.kind === "image");
   $("selAll").disabled = $("selNone").disabled = busy;
+  $("docBtn").hidden = !canPdf;
+  $("docBtn").disabled = busy;
   document.querySelectorAll(".item .save1").forEach((b, idx) => { b.disabled = busy || !items[idx].ready; });
   document.querySelectorAll(".item input[type=checkbox]").forEach((c, idx) => { c.checked = items[idx].selected; });
 }
 
 function render() {
   list.innerHTML = "";
-  bar.hidden = items.length === 0;
+  bar.hidden = items.length === 0 && !canPdf;
+  $("imgCtl").hidden = items.length === 0;
   items.forEach((it) => {
     const row = document.createElement("div");
     row.className = "item";
@@ -137,6 +144,8 @@ function resetResults() {
   items = [];
   pdfFile = null;
   baseName = "";
+  canPdf = false;
+  postLink = "";
   $("name").value = "";
   $("pdfOut").hidden = true;
   $("guide").hidden = true;
@@ -158,11 +167,14 @@ async function find(link) {
     throw new Error(body.error || `Request failed (${r.status}).`);
   }
   baseName = body.baseName || "download";
+  canPdf = !!body.canPdf;
+  postLink = link;
   $("name").value = baseName;
   items = body.items.map((i, idx) => ({ ...i, n: idx + 1, total: body.items.length, selected: true }));
   render();
-  if (!items.length) throw new Error("No images, videos or PDFs found in that post.");
-  say(`Found ${items.length} item(s)${body.author ? " from @" + body.author : ""}. Untick any you don't want.`);
+  if (!items.length && !canPdf) throw new Error("No images, videos or PDFs found in that post.");
+  if (!items.length) { say("No images, videos or PDFs in this post, but its text can be saved as a PDF."); return; }
+  say(`Found ${items.length} item(s)${body.author ? " from @" + body.author : ""}. Untick any you don't want.${canPdf ? " You can also save the post text as a PDF." : ""}`);
   items.forEach(prefetch);
 }
 
@@ -187,7 +199,8 @@ async function makePdf() {
     if (!imgs[i].ready) throw new Error("Images are still downloading. Try again in a moment.");
     pages.push(await toJpeg(imgs[i].file));
   }
-  pdfFile = new File([buildPdf(pages)], `${currentBase()}.pdf`, { type: "application/pdf" });
+  pdfKind = "images";
+  pdfFile = new File([buildPdf(pages)], pdfName(), { type: "application/pdf" });
   $("pdfOut").hidden = false;
   $("pdfSave").textContent = `Save PDF (${imgs.length} page${imgs.length > 1 ? "s" : ""}, ${(pdfFile.size / 1048576).toFixed(1)} MB)`;
   say("PDF is ready. Tap “Save PDF”, then choose Save to Files (iCloud Drive or Google Drive).");
@@ -202,8 +215,25 @@ $("go").onclick = () => guard(async () => {
 $("selAll").onclick = () => { items.forEach((i) => { i.selected = true; prefetch(i); }); render(); };
 $("selNone").onclick = () => { items.forEach((i) => (i.selected = false)); render(); };
 $("saveSel").onclick = () => deliver(selected().filter((i) => i.ready).map(named));
+async function makePostPdf() {
+  say("Building the PDF of the post…");
+  let r;
+  try {
+    r = await fetch("/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: postLink }) });
+  } catch { throw new Error("No connection. Check your internet and try again."); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Couldn't build the PDF (${r.status}).`);
+  const blob = await r.blob();
+  pdfKind = "post";
+  pdfFile = new File([blob], pdfName(), { type: "application/pdf" });
+  const pages = r.headers.get("x-pages"), missing = Number(r.headers.get("x-missing-chars") || 0);
+  $("pdfOut").hidden = false;
+  $("pdfSave").textContent = `Save PDF (${pages} page${pages === "1" ? "" : "s"}, ${(blob.size / 1048576).toFixed(1)} MB)`;
+  say("PDF is ready. Tap “Save PDF”, then choose Save to Files (iCloud Drive or Google Drive)." + (missing ? ` Note: ${missing} character(s) such as emoji couldn't be drawn and show as “?”.` : ""));
+}
+
 $("pdfBtn").onclick = () => guard(makePdf);
-$("pdfSave").onclick = () => { if (pdfFile) deliver([new File([pdfFile], `${currentBase()}.pdf`, { type: "application/pdf" })]); };
+$("docBtn").onclick = () => guard(makePostPdf);
+$("pdfSave").onclick = () => { if (pdfFile) deliver([new File([pdfFile], pdfName(), { type: "application/pdf" })]); };
 $("name").addEventListener("input", () => items.forEach((it) => { if (it.nameEl) it.nameEl.textContent = nameFor(it); }));
 $("paste").onclick = () => guard(async () => {
   let t = "";
@@ -217,7 +247,7 @@ $("clear").onclick = () => { linkEl.value = ""; resetResults(); say(""); };
 let lastLink = "";
 linkEl.addEventListener("input", () => {
   const v = linkEl.value.trim();
-  if (v !== lastLink) { lastLink = v; if (items.length || !$("guide").hidden) { resetResults(); say(""); } }
+  if (v !== lastLink) { lastLink = v; if (items.length || canPdf || !$("guide").hidden || !$("pdfOut").hidden) { resetResults(); say(""); } }
 });
 linkEl.addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
 

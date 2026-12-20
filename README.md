@@ -11,6 +11,10 @@ A phone-friendly website (installable to the Home Screen) that takes an x.com po
 New Web Service from this repo. `render.yaml` and `Dockerfile` are picked up automatically.
 Then open the URL on your phone and Add to Home Screen.
 
+## Save a post as PDF
+`POST /pdf {url}` builds a real-text PDF (selectable/searchable) of an X post or X Article using the bundled
+Noto Sans fonts in `fonts/` (SIL OFL licence). Emoji and scripts the font lacks are shown as "?" and counted.
+
 ## Notes
 - Uses X's unofficial public embed endpoint. If X changes it, only `src/fetchTweet.ts` needs patching.
 - Private, deleted or restricted posts can't be loaded.

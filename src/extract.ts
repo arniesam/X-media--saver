@@ -1,4 +1,5 @@
 import { buildBaseName, itemName } from "../public/naming.js";
+import { postUrl, textToBlocks, type PostDocument } from "./doc.ts";
 
 export type MediaItem = {
   kind: "image" | "video" | "gif" | "pdf";
@@ -19,6 +20,10 @@ export type ResolveResult = {
   text?: string;
   baseName: string;
   items: MediaItem[];
+  /** Server-side only: the post as a document, for "save as PDF". Not sent to the browser. */
+  document?: PostDocument;
+  /** Sent to the browser: true when a PDF of the post can be made. */
+  canPdf?: boolean;
 };
 
 type Variant = { content_type?: string; bitrate?: number; url: string };
@@ -141,5 +146,13 @@ export function toResult(postId: string, tweet: SyndicationTweet): ResolveResult
     text: tweet.text,
     baseName,
     items: nameItems(baseName, raw),
+    document: tweet.text?.trim()
+      ? {
+          author: tweet.user?.screen_name,
+          date: tweet.created_at,
+          url: postUrl(tweet.user?.screen_name, postId),
+          blocks: textToBlocks(tweet.text.replace(/https:\/\/t\.co\/\w+/g, "").trim()),
+        }
+      : undefined,
   };
 }

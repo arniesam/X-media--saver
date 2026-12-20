@@ -282,3 +282,89 @@ test("fetchFx error mapping", async () => {
   await assert.rejects(fetchFx("1", (async () => new Response("<html>", { status: 200 })) as never), (e: PostError) => e.status === 502);
   await assert.rejects(fetchFx("1", (async () => json(200, { code: 200 })) as never), (e: PostError) => e.status === 404);
 });
+
+// ---- Post -> PDF ----
+import { draftToBlocks, textToBlocks, type PostDocument } from "../src/doc.ts";
+import { renderPdf, breakLong } from "../src/pdf.ts";
+
+const articleTweet = JSON.parse(readFileSync(new URL("./fixtures/fx_article.json", import.meta.url), "utf8"));
+const noImg = async () => null;
+const pdfText = (b: Buffer) => b.subarray(0, 5).toString();
+
+test("article is converted to structured blocks (real captured article)", () => {
+  const blocks = draftToBlocks(articleTweet.article.content);
+  const count = (t: string) => blocks.filter((b) => b.type === t).length;
+  assert.equal(count("divider"), 18);
+  assert.equal(count("h1"), 17);
+  assert.equal(count("ol") + count("ul"), 49);
+  assert.equal(count("quote"), 8);
+  const bold = blocks.some((b) => "runs" in b && b.runs.some((r) => r.bold));
+  assert.ok(bold);
+  const para = blocks.find((b) => b.type === "p" && "runs" in b && b.runs.length > 1) as any;
+  assert.equal(para.runs.map((r: any) => r.text).join("").length > 20, true);
+});
+test("fxToResult for an article: name from title, document present, canPdf data", () => {
+  const r = fxToResult(articleTweet.id, articleTweet);
+  assert.equal(r.items.length, 0);
+  assert.equal(r.baseName, "0xcodard - We're in the middle of an AI - 2026-12-17");
+  assert.ok(r.document && r.document.blocks.length > 100 && r.document.cover?.startsWith("https://pbs.twimg.com/"));
+});
+test("textToBlocks", () => {
+  assert.equal(textToBlocks("a\n\nb\n\n\n\nc").length, 3);
+  assert.deepEqual(textToBlocks("   \n\n  "), []);
+});
+test("breakLong only breaks very long unspaced strings", () => {
+  assert.equal(breakLong("normal words here"), "normal words here");
+  assert.equal(breakLong("https://x.com/a/status/123456789"), "https://x.com/a/status/123456789");
+  const out = breakLong("x".repeat(150));
+  assert.ok(out.split("\n").every((l) => l.length <= 62));
+});
+
+const base: PostDocument = { author: "alice", date: "2026-12-18T00:00:00Z", url: "https://x.com/alice/status/1", blocks: [] };
+test("PDF: real article renders to a multi-page PDF", async () => {
+  const r = fxToResult(articleTweet.id, articleTweet);
+  const out = await renderPdf(r.document!, noImg);
+  assert.equal(pdfText(out.pdf), "%PDF-");
+  assert.ok(out.pages >= 9 && out.pages <= 14, `pages ${out.pages}`);
+  assert.equal(out.missing, 0);
+});
+test("PDF: plain short text post", async () => {
+  const out = await renderPdf({ ...base, blocks: textToBlocks("just setting up my twttr") }, noImg);
+  assert.equal(out.pages, 1);
+});
+test("PDF: empty document still produces a valid 1-page PDF", async () => {
+  const out = await renderPdf(base, noImg);
+  assert.equal(out.pages, 1);
+  assert.equal(pdfText(out.pdf), "%PDF-");
+});
+test("PDF: emoji / other scripts are counted and replaced, not crashed on", async () => {
+  const out = await renderPdf({ ...base, blocks: textToBlocks("Hello 🚀🔥 world 你好 नमस्ते ok") }, noImg);
+  assert.ok(out.missing >= 4, `missing ${out.missing}`);
+});
+test("PDF: huge unspaced word and long URL do not break layout", async () => {
+  const out = await renderPdf({ ...base, blocks: textToBlocks("x".repeat(3000) + "\n\nhttps://example.com/" + "a".repeat(500)) }, noImg);
+  assert.ok(out.pages >= 1 && out.pages <= 3, `pages ${out.pages}`);
+});
+test("PDF: very long article (800 paragraphs) paginates", async () => {
+  const blocks = Array.from({ length: 800 }, (_, i) => ({ type: "p" as const, runs: [{ text: `Paragraph ${i} ` + "lorem ipsum dolor sit amet ".repeat(12) }] }));
+  const out = await renderPdf({ ...base, blocks }, noImg);
+  assert.ok(out.pages > 60, `pages ${out.pages}`);
+});
+test("PDF: a broken image is skipped, not fatal", async () => {
+  const out = await renderPdf({ ...base, cover: "https://pbs.twimg.com/media/x.jpg", blocks: textToBlocks("hi") }, async () => Buffer.from("not an image"));
+  assert.equal(out.pages, 1);
+});
+test("PDF: a failing image fetcher is skipped, not fatal", async () => {
+  const out = await renderPdf({ ...base, cover: "https://pbs.twimg.com/media/x.jpg", blocks: textToBlocks("hi") }, async () => { throw new Error("net"); });
+  assert.equal(out.pages, 1);
+});
+test("PDF: list numbering restarts and quotes/dividers/headings render", async () => {
+  const r = (t: string) => [{ text: t }];
+  const blocks = [
+    { type: "h1" as const, runs: r("Title") }, { type: "ol" as const, runs: r("one") }, { type: "ol" as const, runs: r("two") },
+    { type: "p" as const, runs: r("break") }, { type: "ol" as const, runs: r("again one") }, { type: "ul" as const, runs: r("bullet") },
+    { type: "quote" as const, runs: r("quoted") }, { type: "divider" as const }, { type: "h2" as const, runs: r("Sub") },
+  ];
+  const out = await renderPdf({ ...base, title: "T", blocks }, noImg);
+  assert.equal(out.pages, 1);
+});

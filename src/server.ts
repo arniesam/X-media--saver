@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { parsePostId } from "./parse.ts";
 import { PostError } from "./fetchTweet.ts";
 import { resolveX } from "./resolveX.ts";
+import { renderPdf } from "./pdf.ts";
 import { isAllowedFileUrl } from "./allow.ts";
 import { fetchLinkedIn, parseLinkedInUrl } from "./linkedin.ts";
 
@@ -45,6 +46,19 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
   return s;
 }
 
+/** Download an image for embedding in a PDF (allow-listed hosts only, size-capped). */
+async function fetchImageBuffer(url: string): Promise<Buffer | null> {
+  if (!isAllowedFileUrl(url)) return null;
+  try {
+    const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length <= 8 * 1024 * 1024 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url ?? "/", "http://localhost");
@@ -66,7 +80,10 @@ const server = http.createServer(async (req, res) => {
         throw new PostError(400, "Send JSON like {\"url\": \"https://x.com/...\"}.");
       }
       const id = parsePostId(link);
-      if (id) return send(res, 200, await resolveX(id));
+      if (id) {
+        const { document, ...rest } = await resolveX(id);
+        return send(res, 200, { ...rest, canPdf: !!document });
+      }
       const li = parseLinkedInUrl(link);
       if (li) {
         if (li.kind === "article")
@@ -74,6 +91,28 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, await fetchLinkedIn(li.url, li.url));
       }
       throw new PostError(400, "That doesn't look like an x.com or LinkedIn post link.");
+    }
+
+    if (req.method === "POST" && u.pathname === "/pdf") {
+      let link = "";
+      try {
+        link = JSON.parse(await readBody(req)).url ?? "";
+      } catch {
+        throw new PostError(400, "Send JSON like {\"url\": \"https://x.com/...\"}.");
+      }
+      const id = parsePostId(link);
+      if (!id) throw new PostError(400, "A PDF of the post text is only available for x.com posts.");
+      const { document } = await resolveX(id);
+      if (!document) throw new PostError(404, "This post has no text to save as a PDF.");
+      const out = await renderPdf(document, fetchImageBuffer);
+      res.writeHead(200, {
+        "content-type": "application/pdf",
+        "content-length": out.pdf.length,
+        "x-pages": String(out.pages),
+        "x-missing-chars": String(out.missing),
+        "access-control-allow-origin": "*",
+      });
+      return res.end(out.pdf);
     }
 
     if (req.method === "GET" && u.pathname === "/file") {

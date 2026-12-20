@@ -1,6 +1,7 @@
 import { buildBaseName } from "../public/naming.js";
 import { fullSizeImage, isPdfUrl, nameItems, type MediaItem, type ResolveResult } from "./extract.ts";
 import { PostError } from "./fetchTweet.ts";
+import { draftToBlocks, postUrl, textToBlocks, type DraftContent, type PostDocument } from "./doc.ts";
 
 // BACKUP source (third-party public API that mirrors X post data), used only when X's own
 // embed feed refuses us. If it changes, patch only this file.
@@ -14,6 +15,12 @@ export type FxTweet = {
   media?: { all?: FxMedia[]; photos?: FxMedia[]; videos?: FxMedia[] };
   raw_text?: { facets?: { original?: string; replacement?: string; display?: string }[] };
   quote?: FxTweet;
+  article?: {
+    title?: string;
+    preview_text?: string;
+    cover_media?: { media_info?: { original_img_url?: string } };
+    content?: DraftContent;
+  };
 };
 
 function itemsFrom(t: FxTweet, quoted: boolean): Omit<MediaItem, "filename">[] {
@@ -45,7 +52,8 @@ export function fxToResult(postId: string, t: FxTweet): ResolveResult {
   if (t.quote) raw.push(...itemsFrom(t.quote, true));
   const seen = new Set<string>();
   const unique = raw.filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true)));
-  const baseName = buildBaseName({ author: t.author?.screen_name, text: t.text, date: t.created_at });
+  const baseName = buildBaseName({ author: t.author?.screen_name, text: t.article?.title ?? t.text, date: t.created_at });
+  const document = buildDocument(postId, t);
   return {
     platform: "x",
     postId,
@@ -53,7 +61,26 @@ export function fxToResult(postId: string, t: FxTweet): ResolveResult {
     text: t.text,
     baseName,
     items: nameItems(baseName, unique.map((i) => ({ ...i, filename: "" }))),
+    document,
   };
+}
+
+function buildDocument(postId: string, t: FxTweet): PostDocument | undefined {
+  const url = postUrl(t.author?.screen_name, postId);
+  const a = t.article;
+  if (a?.content?.blocks?.length) {
+    return {
+      title: a.title,
+      author: t.author?.screen_name,
+      date: t.created_at,
+      url,
+      cover: a.cover_media?.media_info?.original_img_url,
+      blocks: draftToBlocks(a.content),
+    };
+  }
+  const text = (t.text ?? "").replace(/https:\/\/t\.co\/\w+/g, "").trim();
+  if (!text) return undefined;
+  return { author: t.author?.screen_name, date: t.created_at, url, blocks: textToBlocks(text) };
 }
 
 export async function fetchFx(id: string, fetchImpl: typeof fetch = fetch): Promise<ResolveResult> {

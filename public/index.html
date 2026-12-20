@@ -69,15 +69,20 @@ label{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;ma
   </div>
   <div id="bar" hidden>
     <label class="namebox">File name<input id="name" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-    <div class="bar">
-      <button class="alt" id="selAll">Select all</button>
-      <button class="alt" id="selNone">Select none</button>
+    <div id="imgCtl">
+      <div class="bar">
+        <button class="alt" id="selAll">Select all</button>
+        <button class="alt" id="selNone">Select none</button>
+      </div>
+      <div class="bar">
+        <button id="saveSel">Save selected</button>
+      </div>
+      <div class="bar">
+        <button class="alt" id="pdfBtn" hidden>Make one PDF from selected images</button>
+      </div>
     </div>
     <div class="bar">
-      <button id="saveSel">Save selected</button>
-    </div>
-    <div class="bar">
-      <button class="alt" id="pdfBtn" hidden>Make one PDF from selected images</button>
+      <button class="alt" id="docBtn" hidden>Save post text as PDF</button>
     </div>
     <div id="pdfOut" class="bar" hidden>
       <button id="pdfSave">Save PDF</button>
